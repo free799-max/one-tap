@@ -5,8 +5,8 @@
 
 # 基础镜像（由 CI 构建推送，见 docker/base.Dockerfile）
 ARG BASE_IMAGE=harbor.cacty.top/library/onetap-base:latest
-# 前端构建镜像，取自 Harbor 的 baseimg 镜像，不访问 docker.io
-ARG NODE_IMAGE=harbor.cacty.top/baseimg/node:22-alpine
+# 前端构建镜像默认使用 Docker Hub 官方多架构镜像，可通过构建参数覆盖
+ARG NODE_IMAGE=docker.io/library/node:22-alpine
 
 # 1. 构建前端静态文件
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS frontend-build

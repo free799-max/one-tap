@@ -8,9 +8,9 @@
 #
 # 系统包或 backend/requirements.txt 变化后通过版本标签流水线重建。
 
-# 上游镜像统一取 Harbor 的 baseimg 镜像，不访问 docker.io
-ARG PY_BASE_IMAGE=harbor.cacty.top/baseimg/python:3.12-slim
-ARG DOCKER_CLI_IMAGE=harbor.cacty.top/baseimg/docker:27-cli
+# 默认使用 Docker Hub 官方多架构镜像，可通过构建参数替换为内部镜像
+ARG PY_BASE_IMAGE=docker.io/library/python:3.12-slim
+ARG DOCKER_CLI_IMAGE=docker.io/library/docker:27-cli
 
 # Docker CLI 与 Compose 插件：应用通过挂载的 docker.sock 管理宿主机容器
 FROM ${DOCKER_CLI_IMAGE} AS docker-cli
