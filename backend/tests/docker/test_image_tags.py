@@ -81,6 +81,23 @@ def test_sort_tags_newest_first():
     assert [t["name"] for t in image_service._sort_tags(tags)] == ["new", "old", "unknown"]
 
 
+@pytest.mark.parametrize(
+    ("machine", "expected"),
+    [("x86_64", "amd64"), ("aarch64", "arm64"), ("arm64", "arm64")],
+)
+def test_pick_platform_prefers_current_architecture(monkeypatch, machine, expected):
+    manifests = [
+        {"platform": {"os": "linux", "architecture": "amd64"}},
+        {"platform": {"os": "linux", "architecture": "arm64"}},
+        {"platform": {"architecture": "amd64"}},
+    ]
+    monkeypatch.setattr(image_service.platform, "machine", lambda: machine)
+
+    selected = image_service._RegistryClient._pick_platform(manifests)
+
+    assert selected["platform"]["architecture"] == expected
+
+
 @pytest.mark.asyncio
 async def test_get_image_tags_uses_registry_for_ghcr(monkeypatch):
     calls = []

@@ -50,7 +50,7 @@ docker compose logs -f app     # 查看应用、迁移与定时任务日志
 
 生产环境只有 `app` 与 `postgres` 两个容器；`app` 内的 Nginx 对外监听 80，FastAPI 只监听容器内回环地址 5001，前端与 API 使用同一端口。
 
-镜像发布走 GitLab CI（`.gitlab-ci.yml`），且**只由推送 `v主.次.修订` 标签触发**，分支推送不构建。发版统一用 `scripts/release.sh`：按提交信息递增版本、写 `CHANGELOG.md`、提交 `chore(release): vX.Y.Z` 并打标签（`--dry-run` 只预览）。用户说「小版本 / 小小版本」指只递增修订号（patch），保持当前次版本不变（v0.15.0 → v0.15.1），用 `scripts/release.sh patch`。`origin`（GitHub）接收完整源码快照但排除 `.gitlab-ci.yml`、不推标签；`gitlab` 接收完整 `main` 与标签。基础镜像 `harbor.cacty.top/library/onetap-base` 由 `docker/base.Dockerfile` 手动构建推送，流水线不构建它，只以它为基础镜像构建后端代码与前端，产物为 `onetap:<tag>`，同时推送到腾讯云 CCR `ccr.ccs.tencentyun.com/one-tap/one-tap` 与 Docker Hub `docker.io/free5104/one-tap`（正式版本另打 `latest`；Docker Hub 需在 CI/CD 变量配置 `DOCKERHUB_USERNAME` / `DOCKERHUB_PASSWORD`）。Harbor 与腾讯云 CCR 是发布必需源，`latest` 和版本标签在同一次 buildx 推送里完成；Docker Hub 从 Harbor 复制清单、单独推送且失败仅告警，避免其网络不可达时中断推送导致 `latest` 落后。`MANAGE_BASE_URL` 不设代码内置默认值：GitLab CI 构建时通过同名 `--build-arg` 注入 `https://m.one-tap.vip,https://m.one-tab.vip`（可用项目同名 CI/CD 变量覆盖），运行时 `.env` 的同名变量优先（逗号分隔多地址按顺序重试），留空即关闭同步。系统包或 `backend/requirements.txt` 变化后需要重建基础镜像。
+镜像发布走 GitLab CI（`.gitlab-ci.yml`），且**只由推送 `v主.次.修订` 或 `v主.次.修订-标识.N` 标签触发**，分支推送不构建。发版统一用 `scripts/release.sh`：按提交信息递增版本、写 `CHANGELOG.md`、提交 `chore(release): <版本>` 并打标签（`--dry-run` 只预览）；`minor --prerelease rc` 生成 `rc.1`，后续 `--prerelease rc` 递增 RC，最近标签为 RC 时直接执行脚本可转正。用户说「小版本 / 小小版本」指只递增修订号（patch），保持当前次版本不变（v0.15.0 → v0.15.1），用 `scripts/release.sh patch`。`origin`（GitHub）接收完整源码快照但排除 `.gitlab-ci.yml`、不推标签；`gitlab` 接收完整 `main` 与标签。`base-image` 任务通过 `docker/base.Dockerfile` 构建并推送 `linux/amd64,linux/arm64` 的 `harbor.cacty.top/library/onetap-base`，`app-image` 再以它为基础镜像构建后端代码与前端，产物为双架构 `onetap:<tag>`，同时推送到腾讯云 CCR `ccr.ccs.tencentyun.com/one-tap/one-tap` 与 Docker Hub `docker.io/free5104/one-tap`（正式版本另打 `latest`，预发布只推完整版本标签；Docker Hub 需在 CI/CD 变量配置 `DOCKERHUB_USERNAME` / `DOCKERHUB_PASSWORD`）。Harbor 与腾讯云 CCR 是发布必需源，正式版的 `latest` 和版本标签在同一次 buildx 推送里完成；Docker Hub 从 Harbor 复制清单、单独推送且失败仅告警，避免其网络不可达时中断推送导致 `latest` 落后。正式版镜像成功后由 `sync-release` 调用 `scripts/sync_release.py`，从 CHANGELOG 提取更新内容，通过专用 `ONETAP_RELEASE_SYNC_TOKEN` 幂等同步到管理端「OneTap 更新」；预发布不同步，失败时只重试该 CI 任务。`MANAGE_BASE_URL` 不设代码内置默认值：GitLab CI 构建时通过同名 `--build-arg` 注入 `https://m.one-tap.vip,https://m.one-tab.vip`（可用项目同名 CI/CD 变量覆盖），运行时 `.env` 的同名变量优先（逗号分隔多地址按顺序重试），留空即关闭同步。系统包或 `backend/requirements.txt` 变化后由下一次版本流水线重建基础镜像。
 
 ## 架构
 
@@ -227,6 +227,13 @@ DockerComposeProject 1--1 DockerComposeStack
 - 只同步带 `compose_template` 且通过模板 / Schema 校验的条目，校验失败仅告警跳过；管理端下架（远端不再返回）的应用会删除本地缓存，但只删非内置且没有部署实例的记录，远端返回空列表时不做清理；`is_builtin` 等本地字段保持不变。
 - 分类为自由字符串，展示名称与排序由管理端 `backend/app/core/categories.py` 统一维护，经 `GET /api/public/categories` 下发；本仓库启动/定时同步到进程内缓存，前端通过 `GET /api/apps/categories` 获取（`frontend/src/lib/categories.ts` 仅保留查表辅助，不再内置映射），未配置 `MANAGE_BASE_URL` 时回退显示原始分类值。
 - 应用定义与应用目录 JSON 已整体迁移到管理端仓库：数据文件在 `onetap-manage/backend/app/data/apps/`，由管理端启动种子与 `scripts/import_apps.py` 导入；本仓库不再保留应用导入脚本。
+
+## OneTap 自更新
+
+- 仅支持带标准 Compose 标签的 Docker 部署；PM2 开发环境只展示版本。版本信息来自管理端「OneTap 更新」，历史稳定版与更新内容经 `/api/settings/version` 代理到前端。
+- 手动更新由管理员发起，目标版本必须已在管理端发布且高于当前 `APP_VERSION`。后端先拉取并检查目标镜像，再以目标镜像启动临时 updater 容器，覆盖入口为 `/usr/local/bin/onetap-self-update`；updater 复用原 Compose 项目，只重建 `app`，不重启 PostgreSQL。
+- updater 在重建前用 `pg_dump` 备份数据库，成功后检查 app 健康状态；失败时恢复旧镜像，旧版本仍不健康时恢复数据库后重试。状态与日志保存到 `DATA_ROOT/self-update/`，数据库备份保存到 `DATA_ROOT/backups/onetap/`。
+- 「自动更新 OneTap」配置字段为 `system_config.onetap_auto_update_enabled`，默认关闭，只更新稳定版并复用应用自动更新的夜间窗口；失败版本不自动重复尝试。协调服务为 `services/system/self_update.py`，执行器为 `self_update_runner.py`，主程序重建后继续从状态文件展示进度并写入通知中心。
 
 ## 网络优化（AdGuard / Hosts 优选）
 

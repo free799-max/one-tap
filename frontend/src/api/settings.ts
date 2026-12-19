@@ -5,6 +5,83 @@
 import api from "@/lib/api";
 import type { DirectoryList } from "@/api/directories";
 
+export interface AppReleaseInfo {
+  version: string;
+  image: string | null;
+  changelog: string | null;
+  release_url: string | null;
+  digest: string | null;
+  published_at: string | null;
+}
+
+export interface AppVersionInfo {
+  current_version: string;
+  latest_release: AppReleaseInfo | null;
+  update_available: boolean;
+  update_check_error: string | null;
+}
+
+export interface AppReleaseHistory {
+  releases: AppReleaseInfo[];
+  update_check_error: string | null;
+}
+
+export function getAppVersionInfo(): Promise<AppVersionInfo> {
+  return api.get("/settings/version").then((r) => r.data as AppVersionInfo);
+}
+
+export function getAppReleaseHistory(): Promise<AppReleaseHistory> {
+  return api
+    .get("/settings/version/history")
+    .then((r) => r.data as AppReleaseHistory);
+}
+
+export interface SelfUpdateJob {
+  id: string;
+  status: string;
+  mode: "manual" | "auto";
+  current_version: string;
+  target_version: string;
+  current_image: string;
+  target_image: string;
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
+  error: string | null;
+}
+
+export interface OneTapAutoUpdateSettings {
+  enabled: boolean;
+  window_start: number;
+  window_end: number;
+}
+
+export function getLatestSelfUpdate(): Promise<SelfUpdateJob | null> {
+  return api
+    .get("/settings/version/update")
+    .then((r) => r.data as SelfUpdateJob | null);
+}
+
+export function startSelfUpdate(targetVersion: string): Promise<SelfUpdateJob> {
+  return api
+    .post("/settings/version/update", { target_version: targetVersion })
+    .then((r) => r.data as SelfUpdateJob);
+}
+
+export function getOneTapAutoUpdate(): Promise<OneTapAutoUpdateSettings> {
+  return api
+    .get("/settings/version/auto-update")
+    .then((r) => r.data as OneTapAutoUpdateSettings);
+}
+
+export function setOneTapAutoUpdate(
+  enabled: boolean
+): Promise<OneTapAutoUpdateSettings> {
+  return api
+    .put("/settings/version/auto-update", { enabled })
+    .then((r) => r.data as OneTapAutoUpdateSettings);
+}
+
 /** 系统全局配置（前端使用空字符串代替 null） */
 export interface SystemConfig {
   id: number;
@@ -18,8 +95,10 @@ export interface SystemConfig {
   default_admin_password_set: boolean;
   /** 需要邮箱登录的应用使用的邮箱后缀（不含 @） */
   default_email_domain: string;
-  /** 是否开启自动更新（只在夜间时段运行） */
+  /** 是否开启应用自动更新（只在夜间时段运行） */
   auto_update_enabled: boolean;
+  /** 是否自动更新 OneTap 自身稳定版 */
+  onetap_auto_update_enabled: boolean;
   /** 自动更新夜间时段起始小时（0-23） */
   auto_update_window_start: number;
   /** 自动更新夜间时段结束小时（0-23） */
@@ -65,6 +144,7 @@ export function getSystemConfig(): Promise<SystemConfig> {
       default_admin_password: data.default_admin_password ?? "",
       default_email_domain: data.default_email_domain ?? "",
       auto_update_enabled: data.auto_update_enabled ?? false,
+      onetap_auto_update_enabled: data.onetap_auto_update_enabled ?? false,
       auto_update_window_start: data.auto_update_window_start ?? 2,
       auto_update_window_end: data.auto_update_window_end ?? 6,
       auto_backup_enabled: data.auto_backup_enabled ?? true,

@@ -35,6 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import { LicenseTab } from "./LicenseTab";
 import { AutoUpdateConfigDialog } from "./AutoUpdateConfigDialog";
+import { VersionInfoCard } from "./VersionInfoCard";
 
 /** 隐藏代理地址中的账号密码，避免在页面上明文展示 */
 function maskProxy(proxy: string): string {
@@ -614,6 +615,8 @@ export function BasicSettingsTab() {
       </form>
 
       <LicenseTab />
+
+      <VersionInfoCard />
 
       <AutoUpdateConfigDialog
         open={autoUpdateConfigOpen}

@@ -30,9 +30,15 @@ from app.schemas.hosts_optimizer import (
     ManagedDnsRulesOut,
 )
 from app.schemas.system_config import (
+    AppReleaseHistoryOut,
+    AppVersionOut,
     AutoUpdateTargetsOut,
+    OneTapAutoUpdateOut,
+    OneTapAutoUpdateRequest,
     ProxyTestRequest,
     ProxyTestResult,
+    SelfUpdateJobOut,
+    SelfUpdateRequest,
     SystemConfigOut,
     SystemConfigUpdate,
 )
@@ -67,6 +73,72 @@ from app.services.integrations.secret_reveal import authorize_secret_reveal
 from app.services.system.hosts_optimizer_service import mask_run_ips
 
 router = APIRouter(prefix="/api/settings", tags=["settings"], route_class=CustomAPIRoute)
+
+
+@router.get("/version", response_model=AppVersionOut)
+async def get_app_version(current_user: User = Depends(get_current_user)):
+    """返回当前版本，并从管理端查询最新正式版与更新说明。"""
+    from app.services.system.version_info import get_version_info
+
+    return await get_version_info()
+
+
+@router.get("/version/history", response_model=AppReleaseHistoryOut)
+async def get_app_release_history(current_user: User = Depends(get_current_user)):
+    """返回管理端已发布的历史稳定版。"""
+    from app.services.system.version_info import get_release_history
+
+    return await get_release_history()
+
+
+@router.get("/version/update", response_model=SelfUpdateJobOut | None)
+async def get_latest_self_update(current_user: User = Depends(get_current_user)):
+    from app.services.system.self_update import self_update_service
+
+    return self_update_service.latest_job()
+
+
+@router.get("/version/update/{job_id}", response_model=SelfUpdateJobOut)
+async def get_self_update(
+    job_id: str, current_user: User = Depends(get_current_user)
+):
+    from app.services.system.self_update import self_update_service
+
+    job = self_update_service.get_job(job_id)
+    if job is None:
+        raise APIException("更新任务不存在", 404)
+    return job
+
+
+@router.post("/version/update", response_model=SelfUpdateJobOut, status_code=202)
+async def start_self_update(
+    data: SelfUpdateRequest, current_user: User = Depends(require_admin)
+):
+    from app.services.system.self_update import self_update_service
+
+    return await self_update_service.start_update(data.target_version)
+
+
+@router.put("/version/auto-update", response_model=OneTapAutoUpdateOut)
+async def set_onetap_auto_update(
+    data: OneTapAutoUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from app.services.system.self_update import self_update_service
+
+    return await self_update_service.set_auto_update(db, data.enabled)
+
+
+@router.get("/version/auto-update", response_model=OneTapAutoUpdateOut)
+async def get_onetap_auto_update(
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    from app.services.system import system_config_service
+    from app.services.system.self_update import self_update_service
+
+    config = await system_config_service.get_or_create(db)
+    return self_update_service.auto_update_config(config)
 
 
 @router.get("", response_model=SystemConfigOut)

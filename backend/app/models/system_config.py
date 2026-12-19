@@ -26,6 +26,7 @@ class SystemConfig(Base):
         default_admin_password: 部署服务时自动配置的统一管理员密码（空则每次随机）
         default_email_domain: 需要邮箱登录的应用使用的邮箱后缀（不含 @）
         auto_update_enabled: 是否开启自动更新（定时同步应用市场与自动化方案）
+        onetap_auto_update_enabled: 是否自动更新 OneTap 自身稳定版
         auto_update_window_start: 自动更新夜间时段的起始小时（0-23）
         auto_update_window_end: 自动更新夜间时段的结束小时（0-23，可跨零点）
         auto_backup_enabled: 自动升级前是否备份应用数据目录
@@ -77,6 +78,9 @@ class SystemConfig(Base):
         String(255), default="", server_default="", nullable=False
     )
     auto_update_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
+    onetap_auto_update_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false"), nullable=False
     )
     auto_update_window_start: Mapped[int] = mapped_column(

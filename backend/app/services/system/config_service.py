@@ -245,6 +245,7 @@ class SystemConfigService:
             "default_admin_password_set": bool(config.default_admin_password),
             "default_email_domain": config.default_email_domain or "",
             "auto_update_enabled": bool(config.auto_update_enabled),
+            "onetap_auto_update_enabled": bool(config.onetap_auto_update_enabled),
             "auto_update_window_start": config.auto_update_window_start,
             "auto_update_window_end": config.auto_update_window_end,
             "auto_backup_enabled": bool(config.auto_backup_enabled),

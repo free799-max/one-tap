@@ -1,13 +1,12 @@
-# syntax=docker/dockerfile:1
 #
 # OneTap 基础镜像：系统依赖、Docker CLI 与 Python 依赖。
-# 只在本地手动构建并推送，GitLab CI 不构建它，只把 onetap-base 当作 FROM 基础镜像。
+# GitLab CI 的 base-image 任务构建并推送 linux/amd64 与 linux/arm64。
+# 需要手工构建时，在仓库根目录执行：
+#   docker buildx build -f docker/base.Dockerfile \
+#     --platform linux/amd64,linux/arm64 \
+#     -t harbor.cacty.top/library/onetap-base:latest --push .
 #
-# 在仓库根目录执行：
-#   docker build -f docker/base.Dockerfile -t harbor.cacty.top/library/onetap-base:latest .
-#   docker push harbor.cacty.top/library/onetap-base:latest
-#
-# 系统包或 backend/requirements.txt 变化后重新执行上面两条。
+# 系统包或 backend/requirements.txt 变化后通过版本标签流水线重建。
 
 # 上游镜像统一取 Harbor 的 baseimg 镜像，不访问 docker.io
 ARG PY_BASE_IMAGE=harbor.cacty.top/baseimg/python:3.12-slim

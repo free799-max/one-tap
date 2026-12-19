@@ -29,6 +29,7 @@ EVENT_LABELS = {
     "download.completed": "下载完成",
     "organize.completed": "整理完成",
     "action.failed": "处理失败",
+    "system.updated": "OneTap 更新完成",
 }
 
 DEFAULT_EVENT_TYPES = list(EVENT_LABELS)

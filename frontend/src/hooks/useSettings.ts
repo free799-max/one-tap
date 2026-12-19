@@ -15,6 +15,12 @@ import { useDeployTasks } from "@/hooks/useDeployTasks";
 import type { ApiError } from "@/api/types";
 import {
   getSystemConfig,
+  getAppVersionInfo,
+  getAppReleaseHistory,
+  getLatestSelfUpdate,
+  getOneTapAutoUpdate,
+  setOneTapAutoUpdate,
+  startSelfUpdate,
   updateSystemConfig,
   getPortSuggestions,
   listStorageDirectories,
@@ -34,6 +40,10 @@ import {
   deployHostsAdguard,
   removeHostsAdguard,
   syncHostsManagedRules,
+  type AppReleaseHistory,
+  type AppVersionInfo,
+  type OneTapAutoUpdateSettings,
+  type SelfUpdateJob,
   type SystemConfig,
   type SystemConfigUpdate,
   type StorageDirectory,
@@ -79,6 +89,80 @@ export type {
   RenameDirectoryRequest,
   DeleteDirectoryRequest,
 } from "@/api/directories";
+
+export function useAppVersionInfo() {
+  return useQuery<AppVersionInfo>({
+    queryKey: ["settings", "app-version"],
+    queryFn: getAppVersionInfo,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useAppReleaseHistory(enabled: boolean) {
+  return useQuery<AppReleaseHistory>({
+    queryKey: ["settings", "app-release-history"],
+    queryFn: getAppReleaseHistory,
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+const ACTIVE_SELF_UPDATE_STATUSES = new Set([
+  "queued",
+  "pulling",
+  "backup",
+  "recreating",
+  "health_check",
+  "rolling_back",
+]);
+
+export function useSelfUpdateStatus() {
+  return useQuery<SelfUpdateJob | null>({
+    queryKey: ["settings", "self-update-status"],
+    queryFn: getLatestSelfUpdate,
+    refetchInterval: (query) => {
+      const job = query.state.data;
+      return job && ACTIVE_SELF_UPDATE_STATUSES.has(job.status) ? 2000 : false;
+    },
+  });
+}
+
+export function useStartSelfUpdate() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (targetVersion: string) => startSelfUpdate(targetVersion),
+    onSuccess: (job) => {
+      qc.setQueryData(["settings", "self-update-status"], job);
+      toast.success("更新任务已启动");
+    },
+    onError: (error: ApiError) => {
+      toast.error(error.displayMessage || "启动更新失败");
+    },
+  });
+}
+
+export function useOneTapAutoUpdate() {
+  return useQuery<OneTapAutoUpdateSettings>({
+    queryKey: ["settings", "onetap-auto-update"],
+    queryFn: getOneTapAutoUpdate,
+  });
+}
+
+export function useUpdateOneTapAutoUpdate() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (enabled: boolean) => setOneTapAutoUpdate(enabled),
+    onSuccess: (config) => {
+      qc.setQueryData(["settings", "onetap-auto-update"], config);
+      toast.success(config.enabled ? "已开启 OneTap 自动更新" : "已关闭 OneTap 自动更新");
+    },
+    onError: (error: ApiError) => {
+      toast.error(error.displayMessage || "保存自动更新配置失败");
+    },
+  });
+}
 
 /**
  * 查询系统全局配置

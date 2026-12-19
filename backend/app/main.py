@@ -229,6 +229,10 @@ async def lifespan(app: FastAPI):
 
     installation_reporter.start_scheduler()
 
+    from app.services.system.self_update import self_update_service
+
+    self_update_service.start_scheduler()
+
     from app.services.mcp.server import mcp_lifespan
 
     async with mcp_lifespan():
@@ -245,6 +249,7 @@ async def lifespan(app: FastAPI):
             await accel_sync_service.stop_scheduler()
             await licensing_service.stop_scheduler()
             await installation_reporter.stop_scheduler()
+            await self_update_service.stop_scheduler()
 
             if auto_update_task is not None:
                 auto_update_task.cancel()

@@ -10,7 +10,7 @@
 <p>
   <a href="https://hub.docker.com/r/free5104/one-tap"><img src="https://img.shields.io/docker/pulls/free5104/one-tap?style=flat-square&color=7c3aed" alt="docker pulls" /></a>
   <a href="https://github.com/free799-max/one-tap/stargazers"><img src="https://img.shields.io/github/stars/free799-max/one-tap?style=flat-square&color=7c3aed" alt="stars" /></a>
-  <img src="https://img.shields.io/badge/platform-x86__64-7c3aed?style=flat-square" alt="platform" />
+  <img src="https://img.shields.io/badge/platform-x86__64%20%2F%20ARM64-7c3aed?style=flat-square" alt="platform" />
 </p>
 
 <p>
@@ -27,7 +27,7 @@
 
 OneTap 把 Docker 管理、应用市场、自动化组合与服务集成放进同一个界面：应用市场一键安装常用应用；自动化组合可以一次拉起影视、漫画、书籍、音乐、刷流等整套工作流，并自动完成应用间的联动配置；反向代理、DDNS、证书与密码库也能在应用集成里统一管理。
 
-> **支持范围**：目前仅支持 **x86**，运行环境为 Linux、飞牛 fnOS、群晖等标准 Docker 环境；ARM 设备尚未测试。
+> **支持范围**：应用镜像支持 **x86_64 与 ARM64（AArch64）**，运行环境为 Linux、飞牛 fnOS、群晖等标准 Docker 环境；应用市场中的第三方应用以其标注的支持架构为准。
 
 ## ✨ 功能
 
@@ -150,6 +150,10 @@ docker compose up -d
 ```
 
 数据库迁移会在启动时自动执行。升级前建议备份 `data`、`appdata` 与 `postgres` 三个目录，**不要删除 `postgres`**。需要固定版本时，先修改 `docker-compose.yml` 中的镜像标签再执行上述命令。
+
+使用 Compose 部署的版本也可在「系统设置 → 基础配置 → OneTap 版本」中直接更新。页面从管理端读取已发布稳定版，确认后先拉取目标镜像，再用目标镜像启动临时 updater 容器备份数据库、重建 app 并执行健康检查；失败时自动使用旧镜像回滚，必要时恢复数据库。任务状态和日志持久化在 `data/self-update/`，数据库备份在 `data/backups/onetap/`（保留最近 3 份）。更新期间页面会短暂中断，恢复后可继续查看结果。
+
+「自动更新 OneTap」默认关闭，开启后仅在基础配置的夜间时段更新稳定版；失败版本不会每晚重复重试。PM2 开发环境不支持此功能。
 
 ## 🛠️ 本地开发
 

@@ -1,8 +1,64 @@
 """系统全局配置相关 Pydantic Schema。"""
 
+from datetime import datetime
 from typing import Optional
 
 from pydantic import BaseModel, Field
+
+
+class AppReleaseInfo(BaseModel):
+    """管理端发布的一条 OneTap 正式版本信息。"""
+
+    version: str
+    image: Optional[str] = None
+    changelog: Optional[str] = None
+    release_url: Optional[str] = None
+    digest: Optional[str] = None
+    published_at: Optional[datetime] = None
+
+
+class AppVersionOut(BaseModel):
+    """当前版本、最新正式版与更新检查结果。"""
+
+    current_version: str
+    latest_release: Optional[AppReleaseInfo] = None
+    update_available: bool = False
+    update_check_error: Optional[str] = None
+
+
+class AppReleaseHistoryOut(BaseModel):
+    """已发布的历史稳定版。"""
+
+    releases: list[AppReleaseInfo] = Field(default_factory=list)
+    update_check_error: Optional[str] = None
+
+
+class SelfUpdateRequest(BaseModel):
+    target_version: str = Field(pattern=r"^v[0-9]+\.[0-9]+\.[0-9]+$")
+
+
+class SelfUpdateJobOut(BaseModel):
+    id: str
+    status: str
+    mode: str
+    current_version: str
+    target_version: str
+    current_image: str
+    target_image: str
+    created_at: str
+    updated_at: str
+    finished_at: Optional[str] = None
+    error: Optional[str] = None
+
+
+class OneTapAutoUpdateRequest(BaseModel):
+    enabled: bool
+
+
+class OneTapAutoUpdateOut(BaseModel):
+    enabled: bool
+    window_start: int
+    window_end: int
 
 
 class SystemConfigBase(BaseModel):
@@ -27,7 +83,10 @@ class SystemConfigBase(BaseModel):
         description="需要邮箱登录的应用使用的邮箱后缀（不含 @）",
     )
     auto_update_enabled: bool = Field(
-        False, description="是否开启自动更新（夜间时段运行）"
+        False, description="是否开启应用自动更新（夜间时段运行）"
+    )
+    onetap_auto_update_enabled: bool = Field(
+        False, description="是否开启 OneTap 自身稳定版自动更新"
     )
     auto_update_window_start: int = Field(
         2, ge=0, le=23, description="自动更新夜间时段的起始小时"

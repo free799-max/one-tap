@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+import platform
 import re
 import time
 import urllib.parse
@@ -492,8 +493,13 @@ class _RegistryClient:
             if (m.get("platform") or {}).get("os") == "linux"
             and (m.get("platform") or {}).get("architecture") in ("amd64", "arm64")
         ]
+        machine = platform.machine().lower()
+        host_architecture = {"x86_64": "amd64", "aarch64": "arm64"}.get(
+            machine, machine
+        )
         candidates.sort(
-            key=lambda m: (m.get("platform") or {}).get("architecture") != "amd64"
+            key=lambda m: (m.get("platform") or {}).get("architecture")
+            != host_architecture
         )
         return candidates[0] if candidates else None
 

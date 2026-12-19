@@ -15,16 +15,23 @@ REMOTES=${RELEASE_REMOTES:-"origin gitlab"}
 export GIT_TERMINAL_PROMPT=${GIT_TERMINAL_PROMPT:-0}
 
 BUMP=""
+EXPLICIT_BUMP=0
+PRERELEASE=""
 DRY_RUN=0
 PUSH=1
 
 usage() {
   cat <<'EOF'
-用法: scripts/release.sh [major|minor|patch] [--dry-run] [--no-push]
+用法: scripts/release.sh [major|minor|patch] [--prerelease <标识>] [--dry-run] [--no-push]
 
-  major|minor|patch  指定版本递增方式；省略时按提交信息自动判断
-  --dry-run          只打印发布计划，不写文件、不提交、不打标签、不推送
-  --no-push          本地生成提交与标签，跳过推送
+  major|minor|patch   指定版本递增方式；省略时按提交信息自动判断
+  --prerelease <标识> 发布预发布版本，如 --prerelease rc 生成 v1.2.3-rc.1
+                      同一核心版本再次发布时自动递增为 rc.2、rc.3
+  --dry-run           只打印发布计划，不写文件、不提交、不打标签、不推送
+  --no-push           本地生成提交与标签，跳过推送
+
+最近标签为预发布版本时，不带 --prerelease 执行会将其转正，例如
+v1.2.3-rc.2 → v1.2.3。预发布标签只推送自身镜像标签，不更新 latest。
 
 环境变量:
   RELEASE_BRANCH     发布分支，默认 main
@@ -38,15 +45,30 @@ die() {
   exit 1
 }
 
-for arg in "$@"; do
-  case "$arg" in
-    major|minor|patch) BUMP="$arg" ;;
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    major|minor|patch)
+      [ -z "$BUMP" ] || die "只能指定一种版本递增方式"
+      BUMP=$1
+      EXPLICIT_BUMP=1
+      ;;
+    --prerelease)
+      [ "$#" -ge 2 ] || die "--prerelease 需要标识，例如 rc"
+      PRERELEASE=$2
+      shift
+      ;;
+    --prerelease=*) PRERELEASE=${1#*=} ;;
     --dry-run) DRY_RUN=1 ;;
     --no-push) PUSH=0 ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "未知参数：$arg" >&2; usage >&2; exit 2 ;;
+    *) echo "未知参数：$1" >&2; usage >&2; exit 2 ;;
   esac
+  shift
 done
+
+if [ -n "$PRERELEASE" ] && ! printf '%s' "$PRERELEASE" | grep -Eq '^[0-9A-Za-z]+$'; then
+  die "预发布标识只能包含字母和数字，例如 rc、beta"
+fi
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "当前目录不是 Git 仓库"
 
@@ -64,28 +86,42 @@ for remote in $REMOTES; do
 done
 
 LAST_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
-if [ -n "$LAST_TAG" ] && ! printf '%s' "$LAST_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-  die "最近标签 $LAST_TAG 不是 v主.次.修订 格式，请手动处理"
+if [ -n "$LAST_TAG" ] && ! printf '%s' "$LAST_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+  die "最近标签 $LAST_TAG 不是 v主.次.修订 或预发布格式，请手动处理"
+fi
+LAST_STABLE_TAG=$(git tag --merged HEAD --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+
+LATEST_CORE=""
+LATEST_PRERELEASE=""
+LATEST_IS_PRERELEASE=0
+if [ -n "$LAST_TAG" ]; then
+  LATEST_CORE=${LAST_TAG#v}
+  if [[ "$LATEST_CORE" == *-* ]]; then
+    LATEST_IS_PRERELEASE=1
+    LATEST_PRERELEASE=${LATEST_CORE#*-}
+  fi
+  LATEST_CORE=${LATEST_CORE%%-*}
 fi
 
-if [ -n "$LAST_TAG" ]; then
-  RANGE="$LAST_TAG..HEAD"
-  CORE=${LAST_TAG#v}
-  CORE=${CORE%%-*}
-  IFS=. read -r MAJOR MINOR PATCH <<< "$CORE"
+if [ -n "$LAST_STABLE_TAG" ]; then
+  RANGE="$LAST_STABLE_TAG..HEAD"
+  BASE_CORE=${LAST_STABLE_TAG#v}
 else
   RANGE="HEAD"
-  MAJOR=0
-  MINOR=0
-  PATCH=0
+  BASE_CORE=${LATEST_CORE:-0.0.0}
 fi
 
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 SUBJECTS="$TMP_DIR/subjects"
-git log "$RANGE" --no-merges --pretty=tformat:'%s' > "$SUBJECTS" || true
-[ -s "$SUBJECTS" ] || die "距上一个版本没有新提交，无法发布"
+git log "$RANGE" --no-merges --pretty=tformat:'%s' | grep -Ev '^chore\(release\): v[0-9]+\.' > "$SUBJECTS" || true
+[ -s "$SUBJECTS" ] || die "距上一个稳定版没有新提交，无法发布"
+if [ -n "$PRERELEASE" ] && [ "$LATEST_IS_PRERELEASE" -eq 1 ] && [ "$EXPLICIT_BUMP" -eq 0 ]; then
+  NEW_SUBJECTS="$TMP_DIR/new-subjects"
+  git log "$LAST_TAG..HEAD" --no-merges --pretty=tformat:'%s' | grep -Ev '^chore\(release\): v[0-9]+\.' > "$NEW_SUBJECTS" || true
+  [ -s "$NEW_SUBJECTS" ] || die "距 $LAST_TAG 没有新提交，无需递增预发布版本"
+fi
 
 BREAKING=0
 if grep -Eq '^[a-zA-Z]+(\([^)]*\))?!:' "$SUBJECTS"; then
@@ -96,7 +132,7 @@ if git log "$RANGE" --no-merges --pretty=tformat:'%B' | grep -Eq 'BREAKING[ -]CH
 fi
 
 if [ -z "$BUMP" ]; then
-  if [ -z "$LAST_TAG" ]; then
+  if [ -z "$LAST_STABLE_TAG" ]; then
     BUMP=minor
   elif [ "$BREAKING" -eq 1 ]; then
     BUMP=major
@@ -107,11 +143,41 @@ if [ -z "$BUMP" ]; then
   fi
 fi
 
-case "$BUMP" in
-  major) NEW_TAG="v$((MAJOR + 1)).0.0" ;;
-  minor) NEW_TAG="v${MAJOR}.$((MINOR + 1)).0" ;;
-  patch) NEW_TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
-esac
+bump_core() {
+  local core=$1
+  local level=$2
+  local major minor patch
+  IFS=. read -r major minor patch <<< "$core"
+  case "$level" in
+    major) printf 'v%s.0.0' "$((major + 1))" ;;
+    minor) printf 'v%s.%s.0' "$major" "$((minor + 1))" ;;
+    patch) printf 'v%s.%s.%s' "$major" "$minor" "$((patch + 1))" ;;
+  esac
+}
+
+RELEASE_MODE=$BUMP
+if [ -n "$PRERELEASE" ]; then
+  if [ "$LATEST_IS_PRERELEASE" -eq 1 ] && [ "$EXPLICIT_BUMP" -eq 0 ]; then
+    NEW_CORE=$LATEST_CORE
+    if [[ "$LATEST_PRERELEASE" =~ ^${PRERELEASE}\.([0-9]+)$ ]]; then
+      PRERELEASE_NUMBER=$((BASH_REMATCH[1] + 1))
+    else
+      PRERELEASE_NUMBER=1
+    fi
+    RELEASE_MODE="预发布递增"
+  else
+    NEW_CORE=$(bump_core "$BASE_CORE" "$BUMP")
+    NEW_CORE=${NEW_CORE#v}
+    PRERELEASE_NUMBER=1
+    RELEASE_MODE="首个预发布（$BUMP）"
+  fi
+  NEW_TAG="v${NEW_CORE}-${PRERELEASE}.${PRERELEASE_NUMBER}"
+elif [ "$LATEST_IS_PRERELEASE" -eq 1 ] && [ "$EXPLICIT_BUMP" -eq 0 ]; then
+  NEW_TAG="v${LATEST_CORE}"
+  RELEASE_MODE="预发布转正"
+else
+  NEW_TAG=$(bump_core "$BASE_CORE" "$BUMP")
+fi
 
 git rev-parse -q --verify "refs/tags/$NEW_TAG" >/dev/null && die "标签 $NEW_TAG 已存在"
 
@@ -161,8 +227,13 @@ SECTION="$TMP_DIR/section"
 
 echo "上一个版本：${LAST_TAG:-（无，首次发布）}"
 echo "提交数量：$(wc -l < "$SUBJECTS")"
-echo "递增方式：$BUMP"
+echo "递增方式：$RELEASE_MODE"
 echo "新版本号：$NEW_TAG"
+if [[ "$NEW_TAG" == *-* ]]; then
+  echo "镜像 latest：不更新"
+else
+  echo "镜像 latest：更新"
+fi
 echo
 cat "$SECTION"
 
@@ -244,7 +315,12 @@ done
 
 echo
 echo "版本：$NEW_TAG"
-echo "镜像：harbor.cacty.top/library/onetap:$NEW_TAG（稳定版另打 latest）"
-echo "      ccr.ccs.tencentyun.com/one-tap/one-tap:$NEW_TAG（稳定版另打 latest）"
-echo "      docker.io/free5104/one-tap:$NEW_TAG（稳定版另打 latest）"
+echo "镜像：harbor.cacty.top/library/onetap:$NEW_TAG"
+echo "      ccr.ccs.tencentyun.com/one-tap/one-tap:$NEW_TAG"
+echo "      docker.io/free5104/one-tap:$NEW_TAG"
+if [[ "$NEW_TAG" == *-* ]]; then
+  echo "预发布版本只推送 $NEW_TAG，不更新 latest"
+else
+  echo "稳定版本另打 latest（Docker Hub 为可选镜像源）"
+fi
 echo "流水线：https://git.cacty.top/nas/one-tap/-/pipelines"

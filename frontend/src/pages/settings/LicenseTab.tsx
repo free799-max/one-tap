@@ -221,19 +221,10 @@ export function LicenseTab() {
         <CardDescription>
           {license.valid
             ? "专属加速已开启，应用域名解析走专属加速，其余功能始终免费开放。"
-            : "OneTap 全部功能免费开放。专属加速为可选增值服务，包含应用域名解析加速。"}
+            : "OneTap 全部功能免费开放。专属加速为可选增值服务，包含Docker镜像和应用域名访问加速。"}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        {license.last_error && (
-          <div
-            role="alert"
-            className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          >
-            {license.last_error}
-          </div>
-        )}
-
         {expiringSoon && (
           <div
             role="status"
@@ -351,6 +342,14 @@ export function LicenseTab() {
                     )}
                     {activate.isPending ? "激活中..." : "激活专属加速"}
                   </Button>
+                  {license.last_error && (
+                    <div
+                      role="alert"
+                      className="min-w-0 text-sm text-destructive"
+                    >
+                      {license.last_error}
+                    </div>
+                  )}
                 </form>
               </>
             ) : (
@@ -358,6 +357,15 @@ export function LicenseTab() {
                 未开通专属加速；如需开通请联系管理员。
               </p>
             )}
+          </div>
+        )}
+
+        {license.last_error && (!isAdmin || license.valid) && (
+          <div
+            role="alert"
+            className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {license.last_error}
           </div>
         )}
 
