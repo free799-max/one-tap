@@ -4,7 +4,7 @@
  * - useComposeProjects / useComposeProject：项目查询
  * - useCreateComposeProject / useUpdateComposeProject / useEditComposeProject / useDeleteComposeProject：项目变更
  * - useComposeVersions / useRollbackComposeVersion：版本管理
- * - useComposeAction：up/down/restart
+ * - useComposeAction / useBatchComposeStart / useBatchComposeStop：单项操作与批量启停
  * - useComposeStatus / useComposeProjectContainers：状态与归属容器
  */
 
@@ -215,6 +215,26 @@ export function useComposeAction() {
     },
     onError: (error: ApiError) => {
       toast.error(error.displayMessage || "操作失败");
+    },
+  });
+}
+
+export function useBatchComposeStart() {
+  const toast = useToast();
+  return useMutation({
+    mutationFn: composeApi.batchStartCompose,
+    onError: (error: ApiError) => {
+      toast.error(error.displayMessage || "批量启动失败");
+    },
+  });
+}
+
+export function useBatchComposeStop() {
+  const toast = useToast();
+  return useMutation({
+    mutationFn: composeApi.batchStopCompose,
+    onError: (error: ApiError) => {
+      toast.error(error.displayMessage || "批量停止失败");
     },
   });
 }

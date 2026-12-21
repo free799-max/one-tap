@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, PositiveInt
 
 
 class ComposeProjectCreate(BaseModel):
@@ -89,6 +89,18 @@ class ComposeActionRequest(BaseModel):
     """Compose 项目操作请求。"""
 
     action: Literal["up", "down", "restart"]
+
+
+class ComposeBatchStartRequest(BaseModel):
+    """批量启动 Compose 项目。"""
+
+    project_ids: list[PositiveInt] = Field(min_length=1)
+
+
+class ComposeBatchStopRequest(BaseModel):
+    """批量停止 Compose 项目。"""
+
+    project_ids: list[PositiveInt] = Field(min_length=1)
 
 
 class ComposeLogQuery(BaseModel):

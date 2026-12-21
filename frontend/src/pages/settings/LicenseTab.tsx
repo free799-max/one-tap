@@ -220,7 +220,7 @@ export function LicenseTab() {
         </div>
         <CardDescription>
           {license.valid
-            ? "专属加速已开启，应用域名解析走专属加速，其余功能始终免费开放。"
+            ? "专属加速已开启，镜像加速及应用网络（需要在网络加速里添加需要加速的应用）已走专属加速，其余功能始终免费开放。"
             : "OneTap 全部功能免费开放。专属加速为可选增值服务，包含Docker镜像和应用域名访问加速。"}
         </CardDescription>
       </CardHeader>

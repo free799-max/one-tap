@@ -64,6 +64,8 @@ async def deploy_task_events(
                     _final["_task_status"] = current_task["status"]
                     if current_task.get("error"):
                         _final["_error"] = current_task["error"]
+                    if current_task.get("warning"):
+                        _final["_warning"] = current_task["warning"]
                     _final["_meta"] = sanitize_meta(current_task.get("meta"))
                     yield f"data: {json.dumps(_final, ensure_ascii=False)}\n\n"
                     break

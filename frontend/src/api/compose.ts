@@ -145,6 +145,23 @@ export function composeAction(
     .then((r) => r.data);
 }
 
+/** 批量启停由后端排队执行，整批共用一个进度任务。 */
+export function batchStartCompose(projectIds: number[]) {
+  return api
+    .post<{ task_id: string }>("/docker/compose/batch-start", {
+      project_ids: projectIds,
+    })
+    .then((r) => r.data);
+}
+
+export function batchStopCompose(projectIds: number[]) {
+  return api
+    .post<{ task_id: string }>("/docker/compose/batch-stop", {
+      project_ids: projectIds,
+    })
+    .then((r) => r.data);
+}
+
 /** 查询 Compose 日志 */
 export function getComposeLogs(
   projectId: number,

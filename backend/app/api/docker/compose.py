@@ -3,6 +3,7 @@
 import asyncio
 import json as _json
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
@@ -20,6 +21,8 @@ from app.models.docker import DockerComposeProject, DockerComposeStack, DockerCo
 from app.models.user import User
 from app.schemas.docker import (
     ComposeActionRequest,
+    ComposeBatchStartRequest,
+    ComposeBatchStopRequest,
     ComposeEditRequest,
     ComposeImportCandidatesOut,
     ComposeImportErrorOut,
@@ -33,7 +36,7 @@ from app.schemas.docker import (
     ComposeVersionOut,
     ContainerInfo,
 )
-from app.schemas.orchestration.deploy_task import ComposeDeployResponse
+from app.schemas.orchestration.deploy_task import ComposeDeployResponse, DeployTaskCreateResponse
 from app.services.compose import compose_import, compose_manager
 from app.services.docker import docker_manager
 from app.services.orchestration.deploy_task_service import deploy_task_manager
@@ -361,6 +364,127 @@ async def import_external_objects(
                 result.imported_containers.append(container_name)
 
     return result
+
+
+@router.post("/compose/batch-start", response_model=DeployTaskCreateResponse, status_code=202)
+async def batch_start_compose(
+    data: ComposeBatchStartRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """批量启动项目，并通过一个后台任务报告进度。"""
+    return await _submit_batch_action(data.project_ids, "up", db)
+
+
+@router.post("/compose/batch-stop", response_model=DeployTaskCreateResponse, status_code=202)
+async def batch_stop_compose(
+    data: ComposeBatchStopRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """批量停止项目，并通过一个后台任务报告进度。"""
+    return await _submit_batch_action(data.project_ids, "down", db)
+
+
+async def _submit_batch_action(
+    project_ids: list[int], action: Literal["up", "down"], db: AsyncSession
+):
+    ids = list(dict.fromkeys(project_ids))
+    rows = await db.execute(
+        select(DockerComposeProject.id, DockerComposeProject.project_name)
+        .where(DockerComposeProject.id.in_(ids))
+    )
+    names = dict(rows.all())
+    pending = {}
+    failures = []
+    for project_id in ids:
+        if project_id not in names:
+            failures.append(f"项目 #{project_id} 不存在")
+        elif deploy_task_manager.has_active_task(project_id=project_id):
+            failures.append(f"{names[project_id]} 已有进行中的任务")
+        else:
+            pending[project_id] = names[project_id]
+    action_label = "启动" if action == "up" else "停止"
+    if not pending:
+        raise APIException(f"没有可{action_label}的项目，{failures[0]}", 409)
+
+    task_id = deploy_task_manager.create_task(
+        "compose_action",
+        action=action,
+        meta={"operation": "compose_action", "action": action, "project_count": len(ids)},
+        project_ids=set(pending),
+        # 先登记排队项目，执行前再按可用并发数占用槽位。
+        enforce_limit=False,
+    )
+    job = create_background_task(
+        _run_batch_action(task_id, pending, failures, action)
+    )
+    deploy_task_manager.track_job(task_id, job)
+    return DeployTaskCreateResponse(task_id=task_id)
+
+
+async def _run_batch_action(
+    task_id: str,
+    pending: dict[int, str],
+    failures: list[str],
+    action: Literal["up", "down"],
+):
+    total = len(pending) + len(failures)
+    done = len(failures)
+    action_label = "启动" if action == "up" else "停止"
+    completed_label = f"已{action_label}"
+    stage = "starting_services" if action == "up" else "stopping_services"
+    # 各协程共用一个迭代器，每次取出下一个项目后才会 await。
+    projects = iter(pending.items())
+
+    async def worker():
+        nonlocal done
+        for project_id, name in projects:
+            try:
+                async with async_session() as db:
+                    project = await db.get(DockerComposeProject, project_id)
+                    if not project or project.project_name != name:
+                        raise RuntimeError("项目已删除或变更")
+                    available, reason = compose_manager.project_availability(project)
+                    if not available:
+                        raise RuntimeError(reason)
+                    await compose_manager.action_async(db, project, action=action)
+                detail = f"{completed_label} {name}"
+            except Exception as exc:
+                logger.exception("批量%s项目 %s 失败", action_label, name)
+                detail = f"{name} {action_label}失败：{exc}"
+                failures.append(detail)
+            finally:
+                deploy_task_manager.finish_batch_project(task_id, project_id)
+            done += 1
+            deploy_task_manager.update_progress(
+                task_id, stage, done * 100 // total,
+                f"已处理 {done}/{total} 个项目", detail,
+            )
+
+    try:
+        deploy_task_manager.update_progress(
+            task_id, "preparing", 0, "等待空闲部署名额", "\n".join(failures) or None
+        )
+        slots = await deploy_task_manager.reserve_batch_slots(task_id)
+        if not slots:
+            return
+        deploy_task_manager.update_progress(
+            task_id, stage, 0, f"正在{action_label} {len(pending)} 个项目"
+        )
+        async with asyncio.TaskGroup() as group:
+            for _ in range(slots):
+                group.create_task(worker())
+        summary = f"{completed_label} {total - len(failures)}/{total} 个项目"
+        if len(failures) == total:
+            deploy_task_manager.fail_task(task_id, f"{summary}，请查看任务日志")
+        else:
+            deploy_task_manager.complete_task(
+                task_id, summary, warning="\n".join(failures) or None
+            )
+    except Exception as exc:
+        logger.exception("批量%s任务执行失败", action_label)
+        deploy_task_manager.fail_task(task_id, str(exc))
 
 
 @router.get("/compose/{project_id}", response_model=ComposeProjectOut)

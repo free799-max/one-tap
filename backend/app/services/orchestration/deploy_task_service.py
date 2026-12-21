@@ -105,31 +105,46 @@ class DeployTaskManager(BaseTaskManager):
             f"请等待现有任务完成后再试"
         )
 
-    def _check_concurrency_limit(self):
-        """并发上限只统计真实部署/删除任务。
-
-        进度跟踪类任务（如部署后的自动配置与装配）由部署流程派生，
-        不应占用并发槽位，否则部署多个应用后无法再创建跟踪任务。
-        """
+    def _available_slots(self) -> int:
+        """持锁调用。普通部署占一个槽位，跟踪任务不占，批量任务按实际并发数计。"""
         running = sum(
-            1
+            task["slots"]
             for task in self._tasks.values()
             if task.get("status") == self._active_status
-            and task.get("enforce_limit", True)
         )
-        if running >= self._max_concurrent:
+        return max(self._max_concurrent - running, 0)
+
+    def _check_concurrency_limit(self):
+        if not self._available_slots():
             raise RuntimeError(self._concurrency_limit_error())
 
     def available_slots(self) -> int:
         """返回当前可用的并发部署槽位数量（不含进度跟踪任务）。"""
         with self._lock:
-            running = sum(
-                1
-                for task in self._tasks.values()
-                if task.get("status") == self._active_status
-                and task.get("enforce_limit", True)
-            )
-            return max(self._max_concurrent - running, 0)
+            return self._available_slots()
+
+    async def reserve_batch_slots(self, task_id: str) -> int:
+        """等待空闲槽位并一次性分配给批量任务，等待期间不占用槽位。"""
+        while True:
+            with self._lock:
+                for task in self._tasks.values():
+                    self._check_task_timeout(task)
+                batch = self._tasks.get(task_id)
+                if not batch or batch["status"] != self._active_status:
+                    return 0
+                slots = min(self._available_slots(), len(batch["project_ids"]))
+                if slots:
+                    batch["slots"] = slots
+                    return slots
+            await asyncio.sleep(0.5)
+
+    def finish_batch_project(self, task_id: str, project_id: int) -> None:
+        """释放项目互斥保护，批次收尾时逐个归还空闲槽位。"""
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task:
+                task["project_ids"].discard(project_id)
+                task["slots"] = min(task["slots"], len(task["project_ids"]))
 
     def has_active_group_task(self, group_id: int) -> bool:
         """是否存在指定编排实例组的进行中任务（如组级升级、删除）。
@@ -175,6 +190,7 @@ class DeployTaskManager(BaseTaskManager):
         action: str | None = None,
         meta: dict | None = None,
         enforce_limit: bool = True,
+        project_ids: set[int] | None = None,
     ) -> str:
         """创建新部署任务并返回 task_id。
 
@@ -199,7 +215,8 @@ class DeployTaskManager(BaseTaskManager):
                 "project_id": project_id,
                 "action": action,
                 "meta": meta or {},
-                "enforce_limit": enforce_limit,
+                "slots": int(enforce_limit),
+                "project_ids": set(project_ids or ()),
                 "created_at": now,
                 "updated_at": now,
                 "completed_at": None,

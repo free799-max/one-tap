@@ -75,6 +75,9 @@ function taskTitleOf(meta: Record<string, unknown>): string | null {
     case "upgrade":
       return `升级 ${target}`;
     case "compose_action":
+      if (meta.project_count) {
+        return `批量${composeActionVerb(meta)} ${meta.project_count} 个编排项目`;
+      }
       return `${composeActionVerb(meta)} ${target}`;
     default:
       return null;
@@ -111,6 +114,15 @@ function successSummary(meta: Record<string, unknown>): {
     case "upgrade":
       return { title: "升级完成，镜像已更新", hint: "配置与数据保持不变" };
     case "compose_action":
+      if (meta.project_count) {
+        const isDown = meta.action === "down";
+        return {
+          title: `已${composeActionVerb(meta)} ${meta.project_count} 个编排项目`,
+          hint: isDown
+            ? "可在容器编排页面重新启动"
+            : "可在容器编排页面查看运行状态",
+        };
+      }
       if (meta.action === "down") {
         return {
           title: "已停止，容器已移除",

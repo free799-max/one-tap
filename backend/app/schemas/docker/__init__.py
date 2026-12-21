@@ -53,6 +53,8 @@ from app.schemas.docker.registry import (
 )
 from app.schemas.docker.compose import (
     ComposeActionRequest,
+    ComposeBatchStartRequest,
+    ComposeBatchStopRequest,
     ComposeEditRequest,
     ComposeImportCandidatesOut,
     ComposeImportContainerOut,
@@ -123,6 +125,8 @@ __all__ = [
     "ComposeStackStatusOut",
     "ComposeProjectOut",
     "ComposeActionRequest",
+    "ComposeBatchStartRequest",
+    "ComposeBatchStopRequest",
     "ComposeLogQuery",
     "ComposeImportProjectOut",
     "ComposeImportContainerOut",

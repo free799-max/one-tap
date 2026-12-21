@@ -35,7 +35,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ActionButton } from "../shared/ActionButton";
-import { formatDate } from "@/lib/utils";
+import { StackSelectionCheckbox } from "./StackSelectionCheckbox";
+import { cn, formatDate } from "@/lib/utils";
 import { type ComposeProject } from "@/hooks/useCompose";
 import type { ContainerInfo } from "@/hooks/useDocker";
 
@@ -118,6 +119,10 @@ interface StackCardProps {
   onDelete: (project: ComposeProject) => void;
   onAction: (project: ComposeProject, action: "up" | "down" | "restart") => void;
   isActionPending: boolean;
+  selected: boolean;
+  selectionEnabled: boolean;
+  selectionDisabled: boolean;
+  onSelectedChange: (selected: boolean) => void;
 }
 
 export function StackCard({
@@ -130,6 +135,10 @@ export function StackCard({
   onDelete,
   onAction,
   isActionPending,
+  selected,
+  selectionEnabled,
+  selectionDisabled,
+  onSelectedChange,
 }: StackCardProps) {
   const stack = project.stack;
   const status = stack?.status || "unknown";
@@ -141,15 +150,36 @@ export function StackCard({
     "Compose 文件或工作目录在容器内不可见，请挂载项目目录并配置存储映射";
 
   return (
-    <Card className="flex flex-col h-full rounded-xl gap-1 pt-0">
-      <CardHeader className="py-2 bg-muted/50">
+    <Card
+      aria-selected={selected}
+      className={cn(
+        "flex h-full flex-col gap-1 rounded-xl pt-0 transition-colors",
+        selected && "bg-primary/[0.035] ring-2 ring-primary/20"
+      )}
+    >
+      <CardHeader
+        className={cn(
+          "bg-muted/50 py-2 transition-colors",
+          selected && "bg-primary/[0.07]"
+        )}
+      >
         <div className="flex items-center justify-between gap-3">
-          <CardTitle
-            className="text-base font-semibold truncate"
-            title={project.project_name}
-          >
-            {project.project_name}
-          </CardTitle>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {selectionEnabled && (
+              <StackSelectionCheckbox
+                ariaLabel={`选择项目 ${project.project_name}`}
+                checked={selected}
+                disabled={selectionDisabled}
+                onCheckedChange={onSelectedChange}
+              />
+            )}
+            <CardTitle
+              className="truncate text-base font-semibold"
+              title={project.project_name}
+            >
+              {project.project_name}
+            </CardTitle>
+          </div>
           <Badge
             variant="outline"
             className={`text-xs h-5 px-1.5 shrink-0 flex items-center ${statusConfig.badgeClass}`}

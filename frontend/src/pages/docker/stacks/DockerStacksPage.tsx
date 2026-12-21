@@ -4,7 +4,7 @@
  * 以卡片式布局展示所有 Compose 项目，支持：
  * - 创建/编辑/删除项目
  * - 版本管理
- * - 启动/停止/重启 Stack
+ * - 启动/停止/重启 Stack 与批量启停
  * - 查看日志与详情
  */
 
@@ -12,6 +12,8 @@ import { useState } from "react";
 import {
   useComposeProjects,
   useComposeAction,
+  useBatchComposeStart,
+  useBatchComposeStop,
   useDeleteComposeProject,
 } from "@/hooks/useCompose";
 import type { ComposeProject } from "@/hooks/useCompose";
@@ -40,9 +42,18 @@ export function DockerStacksPage() {
   const [detailProjectId, setDetailProjectId] = useState<number | null>(null);
   const [pendingProjectId, setPendingProjectId] = useState<number | null>(null);
   const [deleteProject, setDeleteProject] = useState<ComposeProject | null>(null);
+  const [selectedProjectIds, setSelectedProjectIds] = useState<Set<number>>(new Set());
+  const [batchStopOpen, setBatchStopOpen] = useState(false);
 
   const actionMutation = useComposeAction();
+  const batchStartMutation = useBatchComposeStart();
+  const batchStopMutation = useBatchComposeStop();
   const deleteMutation = useDeleteComposeProject();
+  const isBatchActionPending =
+    batchStartMutation.isPending || batchStopMutation.isPending;
+  const selectedProjects = (projects || []).filter((project) =>
+    selectedProjectIds.has(project.id)
+  );
 
   const handleAction = (
     project: ComposeProject,
@@ -56,6 +67,34 @@ export function DockerStacksPage() {
           startTask(response.task_id);
         },
         onSettled: () => setPendingProjectId(null),
+      }
+    );
+  };
+
+  const handleBatchStart = () => {
+    if (selectedProjects.length === 0) return;
+    batchStartMutation.mutate(
+      selectedProjects.map((project) => project.id),
+      {
+        onSuccess: ({ task_id }) => {
+          startTask(task_id);
+          setSelectedProjectIds(new Set());
+        },
+      }
+    );
+  };
+
+  const handleBatchStop = () => {
+    if (selectedProjects.length === 0) return;
+    batchStopMutation.mutate(
+      selectedProjects.map((project) => project.id),
+      {
+        onSuccess: ({ task_id }) => {
+          startTask(task_id);
+          setSelectedProjectIds(new Set());
+          setBatchStopOpen(false);
+        },
+        onError: () => setBatchStopOpen(false),
       }
     );
   };
@@ -112,6 +151,11 @@ export function DockerStacksPage() {
         onDelete={handleDelete}
         onAction={handleAction}
         pendingProjectId={pendingProjectId}
+        selectedProjectIds={selectedProjectIds}
+        onSelectedProjectIdsChange={setSelectedProjectIds}
+        onBatchStart={handleBatchStart}
+        onBatchStop={() => setBatchStopOpen(true)}
+        isBatchActionPending={isBatchActionPending}
       />
 
       <StackEditorDialog
@@ -147,6 +191,21 @@ export function DockerStacksPage() {
         onOpenChange={(open) => {
           if (!open) setDetailProjectId(null);
         }}
+      />
+
+      <ConfirmDialog
+        open={batchStopOpen}
+        onOpenChange={(open) => {
+          if (!open && batchStopMutation.isPending) return;
+          setBatchStopOpen(open);
+        }}
+        title="批量停止服务"
+        description={`确定停止选中的 ${selectedProjects.length} 个编排项目吗？项目容器与网络将按 Compose down 处理，应用数据会保留。`}
+        confirmText="停止"
+        cancelText="取消"
+        onConfirm={handleBatchStop}
+        destructive
+        isPending={batchStopMutation.isPending}
       />
 
       <ConfirmDialog

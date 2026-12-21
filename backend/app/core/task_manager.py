@@ -110,7 +110,10 @@ class BaseTaskManager:
                     continue
                 if instance_id is not None and task.get("instance_id") == instance_id:
                     return True
-                if project_id is not None and task.get("project_id") == project_id:
+                if project_id is not None and (
+                    task.get("project_id") == project_id
+                    or project_id in task.get("project_ids", ())
+                ):
                     return True
             return False
 
