@@ -76,7 +76,7 @@ scripts/release.sh --prerelease rc
 
 脚本默认发布到两个远端：
 
-- `origin`（GitHub，`https://github.com/free799-max/one-tap`）：推送完整源码快照，但排除 `.gitlab-ci.yml`，也不推版本标签。
+- `origin`（GitHub，`https://github.com/free799-max/one-tap`）：逐条重放并保留分批提交说明，排除 `.gitlab-ci.yml`，同时推送指向对应 GitHub 发布提交的版本标签。
 - `gitlab`：推送完整 `main` 与版本标签，标签触发 CI。
 
 只推其中一个时用 `RELEASE_REMOTES="gitlab" scripts/release.sh` 或 `RELEASE_REMOTES="origin" scripts/release.sh`。
@@ -113,7 +113,7 @@ APP_IMAGE=harbor.cacty.top/library/onetap:v1.2.3 docker compose up -d app
 
 ```bash
 git push gitlab HEAD:main && git push gitlab vX.Y.Z
-scripts/push-github.sh HEAD
+scripts/push-github.sh HEAD && git push origin origin/main:refs/tags/vX.Y.Z
 ```
 
 - 需要交互输入 HTTPS 密码时：`GIT_TERMINAL_PROMPT=1 scripts/release.sh`。

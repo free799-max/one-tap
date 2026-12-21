@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # 发布新版本：按提交记录递增语义化版本，写 CHANGELOG、打 v* 标签并推送。
-# 所有远端都接收完整项目源码；GitLab 额外接收版本标签并触发 CI。
-# GitHub 快照会排除 .gitlab-ci.yml（见 scripts/push-github.sh）。
+# 两个远端都保留分批提交与版本标签；GitHub 重放提交时排除 .gitlab-ci.yml。
 # 推送标签会触发 GitLab CI（.gitlab-ci.yml 只响应 tag），构建并推送 Harbor、
 # 腾讯云 CCR 与 Docker Hub（free5104/one-tap）镜像。
 set -euo pipefail
@@ -270,7 +269,7 @@ echo "已提交并打标签 $NEW_TAG"
 
 manual_push_command() {
   if [ "$1" = "origin" ]; then
-    echo "  scripts/push-github.sh HEAD"
+    echo "  scripts/push-github.sh HEAD && git push origin origin/$BRANCH:refs/tags/$NEW_TAG"
   else
     echo "  git push $1 HEAD:$BRANCH && git push $1 $NEW_TAG"
   fi
@@ -278,7 +277,8 @@ manual_push_command() {
 
 push_remote() {
   if [ "$1" = "origin" ]; then
-    scripts/push-github.sh HEAD
+    scripts/push-github.sh HEAD \
+      && git push "$1" "origin/$BRANCH:refs/tags/$NEW_TAG"
   else
     git push "$1" "HEAD:$BRANCH" && git push "$1" "$NEW_TAG"
   fi
@@ -300,7 +300,7 @@ for remote in $REMOTES; do
   fi
   if push_remote "$remote"; then
     if [ "$remote" = "origin" ]; then
-      echo "已推送：$remote（源码快照，不含 .gitlab-ci.yml）"
+      echo "已推送：$remote（逐提交源码快照与标签，不含 .gitlab-ci.yml）"
     else
       echo "已推送：$remote（完整项目与标签）"
     fi
